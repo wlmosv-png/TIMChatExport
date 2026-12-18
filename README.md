@@ -6,7 +6,8 @@
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/License-GPL--3.0-4C9AFF?style=flat-square"></a>
   <img alt="Platform" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
   <img alt="LSPosed" src="https://img.shields.io/badge/LSPosed-LibXposed%20API%20102-7B61FF?style=flat-square">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.3.0-4C9AFF?style=flat-square">
+  <a href="https://github.com/wlmosv-png/TIMChatExport/releases"><img alt="Release" src="https://img.shields.io/github/v/release/wlmosv-png/TIMChatExport?style=flat-square&color=4C9AFF"></a>
+  <img alt="Downloads" src="https://img.shields.io/github/downloads/wlmosv-png/TIMChatExport/total?style=flat-square&color=2EA043">
   <img alt="Network" src="https://img.shields.io/badge/network-none-2EA043?style=flat-square">
 </p>
 
