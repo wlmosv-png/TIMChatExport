@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TIM 聊天记录导出</string>
+    <string name="module_description">把 TIM（com.tencent.tim）本地数据库里的聊天记录解密并导出为 txt / HTML，写到 Download/TIMChatExport/。全程本机只读，不联网、不上传。 | Export TIM chat history to readable text files.</string>
+</resources>

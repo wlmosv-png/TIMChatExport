@@ -1,0 +1,24 @@
+# 构建产物
+build/
+*.apk
+*.idsig
+*.unsigned.apk
+*.aligned.apk
+
+# 签名材料（不要提交）
+keystore.jks
+keystore.pass
+*.jks
+*.keystore
+
+# 工具（自行下载）
+tools/
+
+# 图标预览草稿
+icon_prev*.png
+
+# 系统 / 编辑器
+.DS_Store
+*.swp
+.idea/
+*.iml

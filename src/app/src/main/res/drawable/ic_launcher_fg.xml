@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 气泡尾巴 -->
+    <path android:pathData="M33,66 L33,80 L49,66 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="24"
+                android:endX="0"
+                android:endY="80"
+                android:startColor="#4C9AFF"
+                android:endColor="#1E6BE0" />
+        </aapt:attr>
+    </path>
+
+    <!-- 聊天气泡主体（TIM 蓝渐变） -->
+    <path
+        android:pathData="M36,24 H66 A14,14 0 0 1 80,38 V54 A14,14 0 0 1 66,68 H36 A14,14 0 0 1 22,54 V38 A14,14 0 0 1 36,24 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="24"
+                android:endX="0"
+                android:endY="68"
+                android:startColor="#4C9AFF"
+                android:endColor="#1E6BE0" />
+        </aapt:attr>
+    </path>
+
+    <!-- 三条消息线 -->
+    <path
+        android:pathData="M34,37 H66 M34,47 H56 M34,57 H44"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:strokeAlpha="0.95" />
+
+    <!-- 导出徽章：深底圆 + 亮蓝描边 + 白色下箭头 -->
+    <path
+        android:pathData="M72,64 m-12.5,0 a12.5,12.5 0 1 1 25,0 a12.5,12.5 0 1 1 -25,0"
+        android:fillColor="#0B1220"
+        android:strokeColor="#7CC0FF"
+        android:strokeWidth="1.6" />
+    <path
+        android:pathData="M72,57.5 V69.5 M67,64.5 L72,70 L77,64.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>
