@@ -28,10 +28,12 @@ public final class TimChatModule extends XposedModule {
     static final String TAG = "TimChat";
     static final String PKG = "com.tencent.tim";
     public static final String ACTION_EXPORT = "io.github.wlmosv_png.timchat.action.EXPORT";
+    public static final String ACTION_REFRESH = "io.github.wlmosv_png.timchat.action.REFRESH";
     public static final String ACTION_ENTRY = "io.github.wlmosv_png.timchat.action.ENTRY";
 
     private final AtomicBoolean inited = new AtomicBoolean(false);
     private final AtomicBoolean exporting = new AtomicBoolean(false);
+    private final AtomicBoolean refreshing = new AtomicBoolean(false);
     private BroadcastReceiver receiver;
 
     @Override
@@ -86,6 +88,15 @@ public final class TimChatModule extends XposedModule {
                     Log.i(TAG, "export requested");
                     ExportUi.show(app, "正在导出聊天记录…", "完成后会弹出提示，可点右侧「导出」回来看");
                     Exporter.run(app, cfg, () -> exporting.set(false));
+                } else if (ACTION_REFRESH.equals(i.getAction())) {
+                    if (exporting.get() || !refreshing.compareAndSet(false, true)) {
+                        Log.i(TAG, "refresh already running, ignore");
+                        Toast.makeText(app, "正在同步中，请稍候…", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    Log.i(TAG, "refresh requested");
+                    ExportUi.show(app, "正在同步聊天列表…", "只刷新列表数据，不会导出文件");
+                    Exporter.refreshCache(app, () -> refreshing.set(false));
                 } else if (ACTION_ENTRY.equals(i.getAction())) {
                     boolean visible = i.getBooleanExtra("visible", true);
                     TimEntry.setVisible(app, visible);
@@ -95,6 +106,7 @@ public final class TimChatModule extends XposedModule {
         };
         IntentFilter f = new IntentFilter();
         f.addAction(ACTION_EXPORT);
+        f.addAction(ACTION_REFRESH);
         f.addAction(ACTION_ENTRY);
         try {
             app.registerReceiver(receiver, f, Context.RECEIVER_EXPORTED);

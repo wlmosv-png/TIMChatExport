@@ -1,6 +1,7 @@
 package io.github.wlmosv_png.timchat;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -67,6 +68,7 @@ import java.util.Locale;
 public class MainActivity extends Activity {
 
     static final String ACTION_EXPORT = "io.github.wlmosv_png.timchat.action.EXPORT";
+    static final String ACTION_REFRESH = "io.github.wlmosv_png.timchat.action.REFRESH";
     static final String ACTION_ENTRY = "io.github.wlmosv_png.timchat.action.ENTRY";
     static final String ACTION_DONE = "io.github.wlmosv_png.timchat.action.DONE";
     static final String TIM_PKG = "com.tencent.tim";
@@ -130,6 +132,35 @@ public class MainActivity extends Activity {
     private String lastResult = "";
     private boolean lastResultOk = true;
     private long lastResultAt = 0;
+
+    // ---- 会话列表实时刷新 ----
+    private boolean refreshing = false;          // 正在请求 TIM 同步列表
+    private TextView headSub;                    // 页头副标题（列表数据变了要跟着更新）
+    private TextView syncStatus;                 // 列表页的同步状态行
+    private TextView syncIcon;                   // 同步按钮的 ⟳ 图标（同步中旋转）
+    private boolean polling = false;             // 列表页可见时轮询 chats.tsv 变化
+    private long lastChatsMtime = -1;
+    private final Runnable pollRunnable = new Runnable() {
+        @Override public void run() {
+            if (!polling || tab != 0 || detailChat != null) { polling = false; return; }
+            File f = new File(ViewSinkProvider.viewDir(MainActivity.this), "chats.tsv");
+            long m = f.exists() ? f.lastModified() : -1;
+            if (m != lastChatsMtime) {
+                lastChatsMtime = m;
+                if (m > 0) onDataReady();
+            }
+            mainH.postDelayed(this, 4000);
+        }
+    };
+    private final Runnable syncTimeout = new Runnable() {
+        @Override public void run() {
+            if (refreshing) {
+                refreshing = false;
+                stopSyncUi();
+                toast("同步超时：TIM 可能没有在运行，请稍后重试");
+            }
+        }
+    };
 
     private SharedPreferences prefs;
     private BroadcastReceiver doneReceiver;
@@ -317,6 +348,15 @@ public class MainActivity extends Activity {
                 boolean ok = i.getBooleanExtra("ok", false);
                 String msg = i.getStringExtra("msg");
                 if (msg == null) msg = "";
+                if ("refresh".equals(i.getStringExtra("type"))) {
+                    // 列表同步完成：清状态、刷新列表，不碰导出页的「上次导出」记录
+                    refreshing = false;
+                    mainH.removeCallbacks(syncTimeout);
+                    stopSyncUi();
+                    onDataReady();
+                    toast(ok ? "已同步最新聊天列表" : "同步失败，请稍后重试");
+                    return;
+                }
                 exportStartedAt = 0;
                 lastResult = msg;
                 lastResultOk = ok;
@@ -324,7 +364,7 @@ public class MainActivity extends Activity {
                 prefs.edit().putString("lastResult", lastResult)
                         .putBoolean("lastResultOk", ok).putLong("lastResultAt", lastResultAt).apply();
                 if (tab == 1) showTab(1);
-                if (ok) loadChats();
+                if (ok) onDataReady();
             }
         };
         IntentFilter df = new IntentFilter(ACTION_DONE);
@@ -337,8 +377,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        loadChats();
-        if (tab == 0 && detailChat == null) showTab(0);
+        // 数据就绪即刷新当前界面：列表页只换适配器（不重建、不丢搜索焦点）
+        onDataReady();
+        if (tab == 0 && detailChat == null) startPolling();
         applyChrome();
     }
 
@@ -365,6 +406,9 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        polling = false;
+        mainH.removeCallbacks(pollRunnable);
+        mainH.removeCallbacks(syncTimeout);
         try { if (doneReceiver != null) unregisterReceiver(doneReceiver); } catch (Throwable ignored) {}
         super.onDestroy();
     }
@@ -458,6 +502,132 @@ public class MainActivity extends Activity {
             }
         } catch (Throwable ignored) {}
         chats.sort((a, b) -> Long.compare(b.maxT, a.maxT));
+        lastChatsMtime = f.exists() ? f.lastModified() : -1;
+    }
+
+    /**
+     * 数据就绪：重读会话索引，并让当前界面立刻反映最新数据。
+     * 列表页只换适配器（不重建页面、不丢搜索焦点）；若之前是空态卡片而现在有数据了，
+     * 才整页重建一次，把列表托出来。
+     */
+    private void onDataReady() {
+        loadChats();
+        applyFilter();
+        refreshListOnly();
+        updateHeadSub();
+        if (tab == 0 && detailChat == null && !chats.isEmpty() && !hasListView()) {
+            showTab(0);
+        }
+    }
+
+    private boolean hasListView() {
+        View p = pageHost.getChildAt(pageHost.getChildCount() - 1);
+        if (p instanceof LinearLayout) {
+            LinearLayout v = (LinearLayout) p;
+            for (int i = 0; i < v.getChildCount(); i++) {
+                if (v.getChildAt(i) instanceof ListView) return true;
+            }
+        }
+        return false;
+    }
+
+    /** 列表数据变了，页头副标题跟着改（不重建页面）。 */
+    private void updateHeadSub() {
+        if (headSub == null || tab != 0 || detailChat != null) return;
+        headSub.setText(chats.isEmpty() ? "还没有数据"
+                : chats.size() + " 个会话 · " + fmtCount(totalMsgs()) + " 条消息");
+    }
+
+    private void startPolling() {
+        if (polling) return;
+        polling = true;
+        mainH.removeCallbacks(pollRunnable);
+        mainH.postDelayed(pollRunnable, 1500);
+    }
+
+    private void stopPolling() {
+        polling = false;
+        mainH.removeCallbacks(pollRunnable);
+    }
+
+    private boolean isTimRunning() {
+        try {
+            ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            if (am == null) return false;
+            for (ActivityManager.RunningAppProcessInfo p : am.getRunningAppProcesses()) {
+                if (TIM_PKG.equals(p.processName)) return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    /**
+     * 让 TIM 重新生成「应用内查看」缓存（只刷新列表数据，不写导出文件）。
+     * TIM 在后台会被 ColorOS 冻结 → 没在跑就先把 TIM 拉回前台再发广播。
+     * 结果通过 DONE(type=refresh) 回到 doneReceiver，再 onDataReady() 刷新界面。
+     */
+    private void syncFromTim() {
+        if (refreshing) {
+            toast("正在同步中，稍候…");
+            return;
+        }
+        refreshing = true;
+        startSyncUi();
+        final Intent i = new Intent(ACTION_REFRESH);
+        i.setPackage(TIM_PKG);
+        if (isTimRunning()) {
+            try { sendBroadcast(i); } catch (Throwable ignored) {}
+            toast("已通知 TIM 同步聊天列表");
+        } else {
+            try {
+                Intent li = new Intent();
+                li.setComponent(new ComponentName(TIM_PKG, TIM_ACT));
+                li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT);
+                startActivity(li);
+                mainH.postDelayed(() -> {
+                    try { sendBroadcast(i); } catch (Throwable ignored) {}
+                }, 800);
+                toast("正在拉起 TIM 并同步…");
+            } catch (Throwable t) {
+                refreshing = false;
+                stopSyncUi();
+                toast("无法打开 TIM，请手动启动后再同步");
+                return;
+            }
+        }
+        mainH.removeCallbacks(syncTimeout);
+        mainH.postDelayed(syncTimeout, 30000);
+    }
+
+    /** 同步状态：按钮图标转起来 + 列表页状态行显示「正在同步…」。 */
+    private void startSyncUi() {
+        if (syncIcon != null) {
+            android.animation.ObjectAnimator an = android.animation.ObjectAnimator.ofFloat(
+                    syncIcon, "rotation", 0f, 360f);
+            an.setDuration(900);
+            an.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+            an.setInterpolator(new android.view.animation.LinearInterpolator());
+            syncIcon.setTag(an);
+            an.start();
+        }
+        if (syncStatus != null) {
+            syncStatus.setVisibility(View.VISIBLE);
+            syncStatus.setText("正在同步 TIM 聊天列表…");
+        }
+    }
+
+    private void stopSyncUi() {
+        if (syncIcon != null) {
+            Object tag = syncIcon.getTag();
+            if (tag instanceof android.animation.ObjectAnimator) {
+                ((android.animation.ObjectAnimator) tag).cancel();
+            }
+            syncIcon.setRotation(0f);
+        }
+        if (syncStatus != null) {
+            syncStatus.setVisibility(View.GONE);
+        }
     }
 
     private static int parseInt(String s) {
@@ -530,6 +700,10 @@ public class MainActivity extends Activity {
         tab = t;
         if (t != 0) detailChat = null;
         exportStatus = null;
+        syncStatus = null;
+        syncIcon = null;
+        headSub = null;
+        if (t == 0 && detailChat == null) startPolling(); else stopPolling();
         applyChrome();
         pageHost.removeAllViews();
 
@@ -557,6 +731,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(-1, -2);
         stp.topMargin = dp(3);
         head.addView(st, stp);
+        if (t == 0 && detailChat == null) headSub = st;
 
         // 页签（等宽三枚胶囊）
         LinearLayout tabs = new LinearLayout(this);
@@ -636,19 +811,26 @@ public class MainActivity extends Activity {
 
         if (chats.isEmpty()) {
             LinearLayout box = card();
+            box.setPadding(dp(20), dp(20), dp(20), dp(18));
             LinearLayout.LayoutParams bp = gap(20, 10, 20, 0);
             box.setLayoutParams(bp);
-            box.addView(tv("还没有会话数据", Theme.FS_TITLE, Theme.txt(this), Theme.medium()));
-            TextView hint = body("打开 TIM 看一下；或者去「导出」页点「开始导出」，完成后回到这里就能看到全部会话。", Theme.muted(this));
-            hint.setLineSpacing(dp(3), 1.2f);
+            TextView big = tv("还没有会话数据", Theme.FS_DISPLAY, Theme.txt(this), Theme.medium());
+            box.addView(big);
+            TextView hint = body("点下面的按钮，让 TIM 把最新的聊天列表同步过来。\n只刷新列表数据，不会导出任何文件。", Theme.muted(this));
+            hint.setLineSpacing(dp(4), 1.25f);
             LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
-            hp.topMargin = dp(6);
+            hp.topMargin = dp(8);
             box.addView(hint, hp);
-            Button go = actionButton("去导出页", 0);
+            Button go = actionButton("同步 TIM 聊天列表", 0);
             LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-1, Theme.boxPx(this, 46));
-            gp.topMargin = dp(14);
-            go.setOnClickListener(x -> showTab(1));
+            gp.topMargin = dp(16);
+            go.setOnClickListener(x -> syncFromTim());
             box.addView(go, gp);
+            syncStatus = tv("正在同步 TIM 聊天列表…", Theme.FS_SMALL, Theme.muted(this), null);
+            syncStatus.setVisibility(refreshing ? View.VISIBLE : View.GONE);
+            syncStatus.setPadding(0, dp(10), 0, 0);
+            box.addView(syncStatus);
+            if (refreshing) startSyncUi();
             v.addView(box);
             return v;
         }
@@ -706,14 +888,36 @@ public class MainActivity extends Activity {
             bar.setOrientation(LinearLayout.HORIZONTAL);
             bar.setGravity(Gravity.CENTER_VERTICAL);
             bar.setPadding(dp(20), dp(6), dp(14), dp(2));
-            TextView tip = tv("点会话看记录 · 长按复制消息 · 右上「选择」可多选", Theme.FS_SMALL, Theme.faint(this), null);
+            TextView tip = tv("点会话看记录 · 长按复制消息", Theme.FS_SMALL, Theme.faint(this), null);
             bar.addView(tip, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            // 同步：让 TIM 重新生成查看缓存（只刷列表，不导出文件）
+            LinearLayout syncBtn = new LinearLayout(this);
+            syncBtn.setOrientation(LinearLayout.HORIZONTAL);
+            syncBtn.setGravity(Gravity.CENTER_VERTICAL);
+            syncBtn.setPadding(dp(10), dp(6), dp(8), dp(6));
+            syncBtn.setBackground(Theme.ripple(Theme.inset(this), Theme.lineOn(this, Theme.inset(this)),
+                    dp(Theme.RADIUS_CHIP), dp(1)));
+            TextView si = tv("⟳", Theme.FS_BODY, Theme.accent(this), Theme.medium());
+            si.setPadding(0, 0, dp(4), 0);
+            syncIcon = si;
+            syncBtn.addView(si);
+            syncBtn.addView(tv("同步", Theme.FS_SMALL, Theme.accent(this), Theme.medium()));
+            syncBtn.setOnClickListener(x -> syncFromTim());
+            bar.addView(syncBtn);
             TextView sel = tv("选择", Theme.FS_BODY, Theme.accent(this), Theme.medium());
             sel.setPadding(dp(10), dp(6), dp(6), dp(6));
             sel.setOnClickListener(x -> { selMode = true; showTab(0); });
             bar.addView(sel);
             v.addView(bar);
         }
+
+        // 同步状态行（同步进行中才显示）
+        syncStatus = tv("正在同步 TIM 聊天列表…", Theme.FS_SMALL, Theme.muted(this), Theme.medium());
+        syncStatus.setPadding(dp(20), dp(4), dp(20), dp(4));
+        syncStatus.setVisibility(refreshing ? View.VISIBLE : View.GONE);
+        if (refreshing) startSyncUi();
+        v.addView(syncStatus, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         ListView lv = new ListView(this);
         lv.setId(android.R.id.list);
@@ -886,13 +1090,13 @@ public class MainActivity extends Activity {
             row.setPadding(dp(12), dp(11), dp(12), dp(11));
             if (sel) {
                 row.setBackground(Theme.roundStroked(Theme.accentBg(MainActivity.this),
-                        Theme.withAlpha(Theme.accent(MainActivity.this), 0x88), dp(14), dp(1)));
+                        Theme.withAlpha(Theme.accent(MainActivity.this), 0xCC), dp(14), dp(1.5f)));
             } else {
                 row.setBackground(Theme.roundStroked(Theme.card(MainActivity.this),
                         Theme.edgeOn(MainActivity.this, Theme.card(MainActivity.this)), dp(14), dp(1)));
             }
 
-            // 头像：首字 + 主题色
+            // 头像：首字 + 主题色系渐变圆（轻微描边，从背景里托出来）
             TextView av = new TextView(MainActivity.this);
             String ch0 = c.name.isEmpty() ? "?" : c.name.substring(0, 1);
             av.setText(ch0);
@@ -900,7 +1104,7 @@ public class MainActivity extends Activity {
             av.setTypeface(Theme.medium());
             av.setTextColor(Color.WHITE);
             av.setGravity(Gravity.CENTER);
-            av.setBackground(Theme.circle(avatarColor(c.name, c.group)));
+            av.setBackground(Theme.avatar(MainActivity.this, c.name, c.group));
             av.setIncludeFontPadding(false);
             int avSz = Theme.boxPx(MainActivity.this, 44);
             LinearLayout.LayoutParams avp = new LinearLayout.LayoutParams(avSz, avSz);
@@ -978,19 +1182,6 @@ public class MainActivity extends Activity {
             wrap.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             return wrap;
         }
-    }
-
-    private int avatarColor(String name, boolean group) {
-        boolean dark = Theme.dark(this);
-        int[] pal;
-        if (dark) {
-            pal = new int[]{0xFF2B5FA8, 0xFF2E7D63, 0xFF7A5A2E, 0xFF7D3B55, 0xFF4B4E9B, 0xFF2C6B7D};
-        } else {
-            pal = new int[]{0xFF3B6FC4, 0xFF2E8B6E, 0xFFA36A1E, 0xFFB0465C, 0xFF5D62B8, 0xFF2F8197};
-        }
-        int h = Math.abs((name == null ? "" : name).hashCode());
-        if (group) return pal[(h % 3)];
-        return pal[h % pal.length];
     }
 
     // ============================================================
@@ -1515,10 +1706,9 @@ public class MainActivity extends Activity {
         blp.topMargin = dp(20);
         v.addView(btns, blp);
 
-        Button refresh = actionButton("刷新会话", 1);
+        Button refresh = actionButton("同步聊天列表", 1);
         refresh.setOnClickListener(x -> {
-            loadChats();
-            toast("已刷新：" + chats.size() + " 个会话");
+            syncFromTim();
             showTab(2);
         });
         btns.addView(refresh, lp(0, Theme.boxPx(this, 46), 1));

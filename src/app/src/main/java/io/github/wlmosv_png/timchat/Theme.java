@@ -163,6 +163,24 @@ final class Theme {
         return g;
     }
 
+    /**
+     * 头像：主题色系两段渐变圆 + 一圈极淡描边。
+     * 比纯色圆更有层次，描边把它从背景里轻轻托出来。
+     */
+    static Drawable avatar(Context c, String name, boolean group) {
+        int[] pal = dark(c)
+                ? new int[]{0xFF2B5FA8, 0xFF2E7D63, 0xFF7A5A2E, 0xFF7D3B55, 0xFF4B4E9B, 0xFF2C6B7D}
+                : new int[]{0xFF3B6FC4, 0xFF2E8B6E, 0xFFA36A1E, 0xFFB0465C, 0xFF5D62B8, 0xFF2F8197};
+        int h = Math.abs((name == null ? "" : name).hashCode());
+        int base = group ? pal[h % 3] : pal[h % pal.length];
+        int deep = over(base, withAlpha(accent(c), 0x4D));
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColors(new int[]{base, deep});
+        g.setStroke(dp(c, 1), edgeOn(c, bg(c)));
+        return g;
+    }
+
     static int rippleColorOf(int bg) {
         int r = (bg >> 16) & 0xFF, g = (bg >> 8) & 0xFF, b = bg & 0xFF;
         int lum = (r * 299 + g * 587 + b * 114) / 1000;

@@ -66,13 +66,13 @@ final class Exporter {
                 Log.i(TAG, summary);
                 ExportUi.hide();
                 h.post(() -> Toast.makeText(ctx, summary, Toast.LENGTH_LONG).show());
-                sendDone(ctx, true, summary, System.currentTimeMillis() - t0);
+                sendDone(ctx, true, summary, System.currentTimeMillis() - t0, "export");
             } catch (Throwable e) {
                 Log.e(TAG, "export failed", e);
                 final String em = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
                 ExportUi.hide();
                 h.post(() -> Toast.makeText(ctx, "导出失败：" + em, Toast.LENGTH_LONG).show());
-                sendDone(ctx, false, em, System.currentTimeMillis() - t0);
+                sendDone(ctx, false, em, System.currentTimeMillis() - t0, "export");
             } finally {
                 if (onFinish != null) try { onFinish.run(); } catch (Throwable ignored) {}
             }
@@ -81,13 +81,43 @@ final class Exporter {
         t.start();
     }
 
-    private static void sendDone(Context ctx, boolean ok, String msg, long ms) {
+    /**
+     * 只刷新「应用内查看」缓存（App 用它做列表实时刷新）：
+     * 解密 → 收集会话 → 写 chats.tsv + chat_*.tsv（全量），不写任何导出文件、不清 Download。
+     * 与导出共用同一把 exporting 锁，避免两个任务同时写查看缓存互相覆盖。
+     */
+    static void refreshCache(final Context ctx, final Runnable onFinish) {
+        final Handler h = new Handler(Looper.getMainLooper());
+        Thread t = new Thread(() -> {
+            long t0 = System.currentTimeMillis();
+            try {
+                String summary = refresh(ctx);
+                Log.i(TAG, summary);
+                ExportUi.hide();
+                h.post(() -> Toast.makeText(ctx, summary, Toast.LENGTH_SHORT).show());
+                sendDone(ctx, true, summary, System.currentTimeMillis() - t0, "refresh");
+            } catch (Throwable e) {
+                Log.e(TAG, "refresh failed", e);
+                final String em = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                ExportUi.hide();
+                h.post(() -> Toast.makeText(ctx, "同步失败：" + em, Toast.LENGTH_LONG).show());
+                sendDone(ctx, false, em, System.currentTimeMillis() - t0, "refresh");
+            } finally {
+                if (onFinish != null) try { onFinish.run(); } catch (Throwable ignored) {}
+            }
+        }, "timchat-refresh");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static void sendDone(Context ctx, boolean ok, String msg, long ms, String type) {
         try {
             Intent i = new Intent(ACTION_DONE);
             i.setPackage("io.github.wlmosv_png.timchat");
             i.putExtra("ok", ok);
             i.putExtra("msg", msg);
             i.putExtra("ms", ms);
+            i.putExtra("type", type == null ? "export" : type);
             ctx.sendBroadcast(i);
         } catch (Throwable ignored) {}
     }
@@ -146,6 +176,189 @@ final class Exporter {
         } finally {
             if (c != null) try { c.close(); } catch (Throwable ignored) {}
         }
+    }
+
+    /** 与 export 同一套损坏重试：TIM 正在写库时读到撕裂页，隔几百毫秒重来。 */
+    private static String refresh(Context ctx) throws Exception {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            try {
+                return refreshOnce(ctx);
+            } catch (Throwable t) {
+                if (!isCorrupt(t)) throw t;
+                Log.w(TAG, "db snapshot inconsistent (attempt " + (attempt + 1) + "), retry");
+                try { Thread.sleep(700); } catch (InterruptedException ignored) {}
+            }
+        }
+        throw new IOException("TIM 正在写数据库，读取不一致，请稍后再试");
+    }
+
+    /**
+     * 只生成「应用内查看」缓存的一遍：解密 nt_msg.db → 名字表 → 收集会话 →
+     * 预览 → 写 chats.tsv + 每个会话的 chat_*.tsv（全量）。不碰任何导出文件。
+     */
+    private static String refreshOnce(Context ctx) throws Exception {
+        File files = ctx.getFilesDir();
+        // ---- 账号 uid ----
+        String uid = null, selfUin = null;
+        File[] ufs = new File(files, "uid").listFiles();
+        if (ufs != null) {
+            for (File f : ufs) {
+                String n = f.getName();
+                int k = n.indexOf("###");
+                if (k > 0) {
+                    selfUin = n.substring(0, k);
+                    uid = n.substring(k + 3);
+                    break;
+                }
+            }
+        }
+        if (uid == null) throw new IOException("找不到账号 uid（files/uid）");
+
+        String uidHash = DbCrypto.md5Hex(uid);
+        String pathHash = DbCrypto.md5Hex(uidHash + "nt_kernel");
+        File dbDir = new File(new File(new File(files.getParentFile(), "databases"), "nt_db"),
+                "nt_qq_" + pathHash);
+        File ntMsg = new File(dbDir, "nt_msg.db");
+        if (!ntMsg.exists()) throw new IOException("找不到 nt_msg.db");
+
+        File work = new File(ctx.getCacheDir(), "timchat");
+        deleteTree(work);
+        if (!work.mkdirs()) throw new IOException("无法创建临时目录");
+        File plainMsg = new File(work, "msg.db");
+        DbCrypto.decrypt(ntMsg, plainMsg, uidHash);
+
+        // ---- 名字表 ----
+        final HashMap<String, String> nameByUid = new HashMap<>();
+        File prof = new File(dbDir, "profile_info.db");
+        if (prof.exists()) {
+            try {
+                File pp = new File(work, "profile.db");
+                DbCrypto.decrypt(prof, pp, uidHash);
+                SQLiteDatabase pdb = SQLiteDatabase.openDatabase(pp.getAbsolutePath(), null,
+                        SQLiteDatabase.OPEN_READONLY);
+                Cursor c = pdb.rawQuery("SELECT [1000],[1002],[20002],[20009] FROM profile_info_v6", null);
+                while (c.moveToNext()) {
+                    String u = c.getString(0);
+                    String uin = c.isNull(1) ? "" : String.valueOf(c.getLong(1));
+                    String nick = c.getString(2);
+                    String remark = c.getString(3);
+                    String nm = (remark != null && !remark.trim().isEmpty()) ? remark : nick;
+                    if (u != null && nm != null && !nm.isEmpty()) nameByUid.put(u, nm);
+                }
+                c.close();
+                pdb.close();
+                pp.delete();
+            } catch (Throwable t) {
+                Log.w(TAG, "profile db failed", t);
+            }
+        }
+
+        final HashMap<String, String> groupName = new HashMap<>();
+        File gdb = new File(dbDir, "group_info.db");
+        if (gdb.exists()) {
+            try {
+                File gp = new File(work, "group.db");
+                DbCrypto.decrypt(gdb, gp, uidHash);
+                SQLiteDatabase g = SQLiteDatabase.openDatabase(gp.getAbsolutePath(), null,
+                        SQLiteDatabase.OPEN_READONLY);
+                Cursor c = g.rawQuery("SELECT [60001],[60007] FROM group_list", null);
+                while (c.moveToNext()) {
+                    String uin = c.isNull(0) ? null : String.valueOf(c.getLong(0));
+                    String nm = c.getString(1);
+                    if (uin != null && nm != null && !nm.isEmpty()) groupName.put(uin, nm);
+                }
+                c.close();
+                g.close();
+                gp.delete();
+            } catch (Throwable t) {
+                Log.w(TAG, "group db failed", t);
+            }
+        }
+
+        SQLiteDatabase db = SQLiteDatabase.openDatabase(plainMsg.getAbsolutePath(), null,
+                SQLiteDatabase.OPEN_READONLY);
+        if (!quickCheck(db)) {
+            try { db.close(); } catch (Throwable ignored) {}
+            throw new android.database.sqlite.SQLiteDatabaseCorruptException("quick_check failed (torn page)");
+        }
+
+        ArrayList<Chat> all = new ArrayList<>();
+        String finalUid = uid, finalSelfUin = selfUin;
+        collectChats(db, "c2c_msg_table", false, all, nameByUid, groupName, finalSelfUin, finalUid);
+        collectChats(db, "group_msg_table", true, all, nameByUid, groupName, finalSelfUin, finalUid);
+        all.sort((a, b) -> Long.compare(b.maxT, a.maxT));
+
+        for (Chat ch : all) {
+            try {
+                Cursor c = db.rawQuery("SELECT [40800] FROM " + (ch.group ? "group_msg_table" : "c2c_msg_table")
+                        + " WHERE [40021]=? AND [40800] IS NOT NULL ORDER BY [40050] DESC, [40001] DESC LIMIT 1",
+                        new String[]{ch.id});
+                if (c.moveToFirst()) {
+                    String tx = MsgCodec.decode(c.getBlob(0));
+                    if (tx != null) ch.preview = tx.replace('\n', ' ');
+                }
+                c.close();
+            } catch (Throwable ignored) {}
+            if (ch.preview == null) ch.preview = "";
+            if (ch.preview.length() > 60) ch.preview = ch.preview.substring(0, 60) + "…";
+        }
+
+        // ---- 写查看缓存：先写每个会话全量消息，最后写索引（App 轮询索引发变化才会刷新列表） ----
+        long cached = 0, cachedErr = 0;
+        for (Chat ch : all) {
+            String cacheUri = "content://" + VIEW_AUTH + "/chat/" + Uri.encode(ch.id);
+            OutputStream cacheOs = null;
+            try {
+                cacheOs = ctx.getContentResolver().openOutputStream(Uri.parse(cacheUri), "w");
+            } catch (Throwable t) {
+                Log.w(TAG, "open cache stream failed: " + ch.id, t);
+            }
+            if (cacheOs == null) { cachedErr++; continue; }
+            long n = 0;
+            try (BufferedWriter cacheW = new BufferedWriter(
+                    new OutputStreamWriter(cacheOs, StandardCharsets.UTF_8), 1 << 16)) {
+                String table = ch.group ? "group_msg_table" : "c2c_msg_table";
+                Cursor c = db.rawQuery("SELECT [40001],[40020],[40050],[40040],[40093],[40800],[40030] FROM "
+                        + table + " WHERE [40021]=? ORDER BY [40050] ASC, [40001] ASC", new String[]{ch.id});
+                while (c.moveToNext()) {
+                    long mid = c.getLong(0);
+                    String suid = c.getString(1);
+                    long ts = c.getLong(2);
+                    int sendFlag = c.getInt(3);
+                    String snap = c.getString(4);
+                    byte[] blob = c.isNull(5) ? null : c.getBlob(5);
+                    long uin = c.isNull(6) ? 0 : c.getLong(6);
+
+                    boolean mine = (suid != null && suid.equals(finalUid)) || sendFlag == 1;
+                    String text = MsgCodec.decode(blob);
+                    if (text == null) text = "";
+                    if (blob == null && text.isEmpty()) continue;   // 无内容的占位行
+
+                    String sender;
+                    if (mine) sender = "我";
+                    else if (ch.group) {
+                        String nm = suid == null ? null : nameByUid.get(suid);
+                        if ((nm == null || nm.isEmpty()) && snap != null && !snap.isEmpty()) nm = snap;
+                        if (nm == null || nm.isEmpty()) nm = suid == null ? String.valueOf(uin) : suid;
+                        sender = nm;
+                    } else sender = ch.name;
+
+                    cacheW.write(ts + "\t" + tsv(sender) + "\t" + tsv(text) + "\n");
+                    n++;
+                }
+                c.close();
+                cached += n;
+            } catch (Throwable t) {
+                Log.w(TAG, "write cache failed: " + ch.id, t);
+            } finally {
+                try { cacheOs.close(); } catch (Throwable ignored) {}
+            }
+        }
+        writeChatsIndex(ctx, all);
+        try { db.close(); } catch (Throwable ignored) {}
+        deleteTree(work);
+        return "已同步 " + all.size() + " 个会话、" + cached + " 条消息"
+                + (cachedErr > 0 ? "（" + cachedErr + " 个会话写入失败）" : "");
     }
 
     private static String exportOnce(Context ctx, ExportConfig cfg) throws Exception {
