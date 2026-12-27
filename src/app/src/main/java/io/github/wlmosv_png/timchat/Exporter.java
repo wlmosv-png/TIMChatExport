@@ -94,8 +94,9 @@ final class Exporter {
                 String summary = refresh(ctx);
                 Log.i(TAG, summary);
                 ExportUi.hide();
+                boolean ok = !summary.startsWith("同步未完成");
                 h.post(() -> Toast.makeText(ctx, summary, Toast.LENGTH_SHORT).show());
-                sendDone(ctx, true, summary, System.currentTimeMillis() - t0, "refresh");
+                sendDone(ctx, ok, summary, System.currentTimeMillis() - t0, "refresh");
             } catch (Throwable e) {
                 Log.e(TAG, "refresh failed", e);
                 final String em = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
@@ -354,11 +355,14 @@ final class Exporter {
                 try { cacheOs.close(); } catch (Throwable ignored) {}
             }
         }
-        writeChatsIndex(ctx, all);
+        boolean idxOk = writeChatsIndex(ctx, all);
         try { db.close(); } catch (Throwable ignored) {}
         deleteTree(work);
-        return "已同步 " + all.size() + " 个会话、" + cached + " 条消息"
-                + (cachedErr > 0 ? "（" + cachedErr + " 个会话写入失败）" : "");
+        if (idxOk && cachedErr == 0) {
+            return "已同步 " + all.size() + " 个会话、" + cached + " 条消息";
+        }
+        String why = !idxOk ? "索引写入失败" : (cachedErr + " 个会话写入失败");
+        return "同步未完成：" + why + "，请先打开本 App 再同步";
     }
 
     private static String exportOnce(Context ctx, ExportConfig cfg) throws Exception {
@@ -736,19 +740,21 @@ final class Exporter {
         c.close();
     }
 
-    /** 给应用内查看用：chats.tsv（id、group、name、count、minT、maxT、preview） */
-    private static void writeChatsIndex(Context ctx, ArrayList<Chat> all) {
+    /** 给应用内查看用：chats.tsv（id、group、name、count、minT、maxT、preview）。返回是否写入成功。 */
+    private static boolean writeChatsIndex(Context ctx, ArrayList<Chat> all) {
         try (OutputStream os = ctx.getContentResolver().openOutputStream(
                 Uri.parse("content://" + VIEW_AUTH + "/chats.tsv"), "w")) {
-            if (os == null) return;
+            if (os == null) return false;
             Writer w = new BufferedWriter(new OutputStreamWriter(os, StandardCharsets.UTF_8), 1 << 16);
             for (Chat ch : all) {
                 w.write(ch.id + "\t" + (ch.group ? "1" : "0") + "\t" + tsv(ch.name) + "\t" + ch.count
                         + "\t" + ch.minT + "\t" + ch.maxT + "\t" + tsv(ch.preview == null ? "" : ch.preview) + "\n");
             }
             w.close();
+            return true;
         } catch (Throwable t) {
             Log.w(TAG, "write chats index failed", t);
+            return false;
         }
     }
 

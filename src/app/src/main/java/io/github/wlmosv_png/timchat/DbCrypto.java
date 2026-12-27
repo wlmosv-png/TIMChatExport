@@ -1,5 +1,7 @@
 package io.github.wlmosv_png.timchat;
 
+import android.util.Log;
+
 import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -38,6 +40,7 @@ import javax.crypto.spec.SecretKeySpec;
  */
 final class DbCrypto {
     private DbCrypto() {}
+    static final String TAG = "TimChat";
 
     static final int HDR = 1024;
     static final int PAGE = 4096;
@@ -215,6 +218,7 @@ final class DbCrypto {
             try {
                 int maxDb = mainPages;
                 int applied = 0;
+                int bad = 0;
                 byte[] img = new byte[ps];
                 for (int i = 0; i < nfr; i++) {
                     int ho = 32 + i * frameSz;
@@ -225,7 +229,15 @@ final class DbCrypto {
                     if (fs1 != ws1 || fs2 != ws2) continue;   // 旧会话帧，丢弃
                     if (pgno <= 0) continue;
                     System.arraycopy(w, ho + 24, img, 0, ps);
-                    byte[] plain = decryptImage(img, 0, pgno == 1, aesKey);
+                    byte[] plain;
+                    try {
+                        // QQ 的 WAL 与主库同构：page1 帧同样带盐前缀，需 first=true；
+                        // 其余页 first=false。单帧撕裂时跳过，绝不污染已回放的好数据。
+                        plain = decryptImage(img, 0, pgno == 1, aesKey);
+                    } catch (Throwable t) {
+                        bad++;      // TIM 正在写导致撕裂帧：跳过
+                        continue;
+                    }
                     long pos = (long) (pgno - 1) * PAGE;
                     raf.seek(pos);
                     raf.write(plain);
@@ -233,6 +245,7 @@ final class DbCrypto {
                     applied++;
                 }
                 if (applied <= 0) return mainPages;
+                Log.i(TAG, "wal frames applied=" + applied + " skipped=" + bad);
 
                 // 关闭 WAL 标志，让 SQLite 按普通库打开（数据已固化进文件）
                 raf.seek(18);

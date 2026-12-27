@@ -45,27 +45,57 @@ final class ExportUi {
                 LinearLayout card = new LinearLayout(a);
                 card.setTag(TAG_VIEW);
                 card.setOrientation(LinearLayout.VERTICAL);
+                card.setGravity(Gravity.CENTER);
                 GradientDrawable bg = new GradientDrawable();
-                bg.setColor(0xFF121722);
-                bg.setCornerRadius(18 * d);
-                bg.setStroke((int) (1 * d), 0xFF1F2735);
+                bg.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+                bg.setColors(new int[]{0xFF1A2233, 0xFF161C28});
+                bg.setCornerRadius(20 * d);
+                bg.setStroke((int) (1 * d), 0x334C9AFF);
                 card.setBackground(bg);
-                card.setPadding((int) (20 * d), (int) (16 * d), (int) (20 * d), (int) (16 * d));
-                card.setElevation(12 * d);
+                card.setPadding((int) (22 * d), (int) (18 * d), (int) (22 * d), (int) (18 * d));
+                card.setElevation(14 * d);
+
+                // 旋转加载环：⟳ 强调色，带渐变圆底
+                TextView spinner = new TextView(a);
+                spinner.setText("⟳");
+                spinner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+                spinner.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                spinner.setTextColor(0xFF4C9AFF);
+                spinner.setGravity(Gravity.CENTER);
+                spinner.setIncludeFontPadding(false);
+                int sz = (int) (34 * d);
+                GradientDrawable spinBg = new GradientDrawable();
+                spinBg.setShape(GradientDrawable.OVAL);
+                spinBg.setColors(new int[]{0xFF1E2A40, 0xFF161C28});
+                spinBg.setStroke((int) (1.5 * d), 0x4D4C9AFF);
+                spinner.setBackground(spinBg);
+                android.animation.ObjectAnimator spin = android.animation.ObjectAnimator.ofFloat(
+                        spinner, "rotation", 0f, 360f);
+                spin.setDuration(900);
+                spin.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+                spin.setInterpolator(new android.view.animation.LinearInterpolator());
+                spinner.setTag(spin);
+                spin.start();
+                card.addView(spinner, new LinearLayout.LayoutParams(sz, sz));
 
                 TextView t = new TextView(a);
                 t.setText(title);
                 t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
                 t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
                 t.setTextColor(0xFFE9EDF5);
-                card.addView(t);
+                t.setGravity(Gravity.CENTER);
+                LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
+                tp.topMargin = (int) (12 * d);
+                card.addView(t, tp);
 
                 TextView s = new TextView(a);
                 s.setText(sub);
-                s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
                 s.setTextColor(0xFF8B97AA);
+                s.setGravity(Gravity.CENTER);
+                s.setLineSpacing((int) (3 * d), 1.3f);
                 LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
-                sp.topMargin = (int) (4 * d);
+                sp.topMargin = (int) (6 * d);
                 card.addView(s, sp);
 
                 FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
@@ -90,6 +120,15 @@ final class ExportUi {
 
     private static void remove(ViewGroup decor) {
         View old = decor.findViewWithTag(TAG_VIEW);
-        if (old != null) decor.removeView(old);
+        if (!(old instanceof ViewGroup)) return;
+        ViewGroup card = (ViewGroup) old;
+        // 停掉进度卡里的旋转动画，避免残留
+        for (int i = 0; i < card.getChildCount(); i++) {
+            Object tag = card.getChildAt(i).getTag();
+            if (tag instanceof android.animation.ObjectAnimator) {
+                ((android.animation.ObjectAnimator) tag).cancel();
+            }
+        }
+        decor.removeView(card);
     }
 }

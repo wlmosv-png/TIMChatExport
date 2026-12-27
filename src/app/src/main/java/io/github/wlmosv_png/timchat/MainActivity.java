@@ -135,6 +135,7 @@ public class MainActivity extends Activity {
 
     // ---- 会话列表实时刷新 ----
     private boolean refreshing = false;          // 正在请求 TIM 同步列表
+    private int lastChatCount = -1;              // 上次会话数，用于识别"来了新会话"
     private TextView headSub;                    // 页头副标题（列表数据变了要跟着更新）
     private TextView syncStatus;                 // 列表页的同步状态行
     private TextView syncIcon;                   // 同步按钮的 ⟳ 图标（同步中旋转）
@@ -324,6 +325,7 @@ public class MainActivity extends Activity {
         prefs = getSharedPreferences("ui", 0);
         restorePrefs();
         Theme.mode = themeMode;
+        ensureProvider();
         loadChats();
 
         root = new FrameLayout(this);
@@ -354,7 +356,7 @@ public class MainActivity extends Activity {
                     mainH.removeCallbacks(syncTimeout);
                     stopSyncUi();
                     onDataReady();
-                    toast(ok ? "已同步最新聊天列表" : "同步失败，请稍后重试");
+                    toast(msg);
                     return;
                 }
                 exportStartedAt = 0;
@@ -377,6 +379,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        ensureProvider();
         // 数据就绪即刷新当前界面：列表页只换适配器（不重建、不丢搜索焦点）
         onDataReady();
         if (tab == 0 && detailChat == null) startPolling();
@@ -511,12 +514,28 @@ public class MainActivity extends Activity {
      * 才整页重建一次，把列表托出来。
      */
     private void onDataReady() {
+        int prevCount = lastChatCount;
         loadChats();
         applyFilter();
         refreshListOnly();
         updateHeadSub();
-        if (tab == 0 && detailChat == null && !chats.isEmpty() && !hasListView()) {
-            showTab(0);
+        lastChatCount = chats.size();
+        if (tab == 0 && detailChat == null) {
+            if (!chats.isEmpty() && !hasListView()) {
+                showTab(0);
+            } else if (chats.size() > prevCount && lastChatCount >= 0) {
+                // 有新会话进来，滚到顶部，让用户立刻看到最新的
+                View p = pageHost.getChildAt(pageHost.getChildCount() - 1);
+                if (p instanceof LinearLayout) {
+                    LinearLayout v = (LinearLayout) p;
+                    for (int i = 0; i < v.getChildCount(); i++) {
+                        if (v.getChildAt(i) instanceof ListView) {
+                            ((ListView) v.getChildAt(i)).setSelection(0);
+                            break;
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -559,6 +578,21 @@ public class MainActivity extends Activity {
             }
         } catch (Throwable ignored) {}
         return false;
+    }
+
+    /**
+     * 主动唤醒本 App 的 ContentProvider。App 刚启动、或长期未使用时 provider 可能处于
+     * stopped 态，此时 TIM 写查看缓存会失败。用一次只读探测把 provider 进程拉起
+     * （文件不存在抛异常也无妨，进程已被调起即完成唤醒，且不破坏任何数据）。
+     */
+    private void ensureProvider() {
+        try {
+            Uri u = Uri.parse("content://" + ViewSinkProvider.AUTHORITY + "/chats.tsv");
+            try (java.io.InputStream in = getContentResolver().openInputStream(u)) {
+                if (in != null) in.close();
+            } catch (java.io.FileNotFoundException ignored) {
+            }
+        } catch (Throwable ignored) {}
     }
 
     /**
