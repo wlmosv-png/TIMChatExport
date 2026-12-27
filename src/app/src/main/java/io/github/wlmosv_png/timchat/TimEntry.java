@@ -15,6 +15,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -104,38 +105,68 @@ final class TimEntry {
         TextView chip = new TextView(a);
         chip.setTag(TAG_VIEW);
         chip.setText("导出");
-        chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         chip.setTextColor(Color.WHITE);
-        chip.setGravity(Gravity.CENTER);
-        chip.setPadding((int) (12 * d), (int) (7 * d), (int) (12 * d), (int) (7 * d));
+        chip.setGravity(Gravity.CENTER_VERTICAL);
+        chip.setIncludeFontPadding(false);
+        chip.setPadding((int) (9 * d), (int) (7 * d), (int) (13 * d), (int) (7 * d));
+        // 高级质感：竖向渐变胶囊 + 细高光描边 + 软阴影
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xE63B82F6);
-        bg.setCornerRadius(18 * d);
+        bg.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+        bg.setColors(new int[]{0xFF2B6BE8, 0xFF3B82F6, 0xFF4C9AFF});
+        bg.setCornerRadius(22 * d);
+        bg.setStroke((int) (1 * d), 0x66FFFFFF);
         chip.setBackground(bg);
-        chip.setElevation(6 * d);
-
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+        chip.setElevation(8 * d);
+        // 左侧下箭头图标徽章
+        TextView arrow = new TextView(a);
+        arrow.setText("↓");
+        arrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        arrow.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        arrow.setTextColor(Color.WHITE);
+        arrow.setGravity(Gravity.CENTER);
+        arrow.setIncludeFontPadding(false);
+        int aSz = (int) (18 * d);
+        arrow.setPadding((int) (1 * d), 0, (int) (5 * d), 0);
+        GradientDrawable arrowBg = new GradientDrawable();
+        arrowBg.setShape(GradientDrawable.OVAL);
+        arrowBg.setColor(0xFFFFFFFF);
+        arrow.setBackground(arrowBg);
+        chip.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null);
+        LinearLayout inner = new LinearLayout(a);
+        inner.setOrientation(LinearLayout.HORIZONTAL);
+        inner.setGravity(Gravity.CENTER);
+        inner.addView(arrow, new LinearLayout.LayoutParams(aSz, aSz));
+        inner.addView(chip, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // 让整组可被触摸
+        inner.setTag(TAG_VIEW);
+        FrameLayout.LayoutParams innerLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-        lp.rightMargin = (int) (8 * d);
-        decor.addView(chip, lp);
+        innerLp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+        innerLp.rightMargin = (int) (8 * d);
+        decor.addView(inner, innerLp);
+        // 把被 touch 的 View 指向 inner
+        View touchTarget = inner;
 
-        // 拖动 / 点击 / 长按
+        // 拖动 / 点击 / 长按（挂在整组上）
         final float[] down = new float[4];   // rawX rawY transX transY
         final boolean[] moved = {false};
         final Runnable[] hold = new Runnable[1];
         final Handler h = new Handler(Looper.getMainLooper());
-        chip.setOnTouchListener((v, ev) -> {
+        touchTarget.setOnTouchListener((v, ev) -> {
             switch (ev.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     down[0] = ev.getRawX();
                     down[1] = ev.getRawY();
                     down[2] = v.getTranslationX();
                     down[3] = v.getTranslationY();
+                    v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(120).start();
                     moved[0] = false;
                     hold[0] = () -> {
                         v.animate().cancel();
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(150).start();
                         Toast.makeText(fctx, "已隐藏「导出」入口（可在导出 App 里恢复）", Toast.LENGTH_SHORT).show();
                         setVisible(fctx, false);
                     };
@@ -155,12 +186,14 @@ final class TimEntry {
                     return true;
                 case MotionEvent.ACTION_UP:
                     if (hold[0] != null) { h.removeCallbacks(hold[0]); hold[0] = null; }
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(150).start();
                     if (!moved[0]) {
                         openModule(act, fctx);
                     }
                     return true;
                 case MotionEvent.ACTION_CANCEL:
                     if (hold[0] != null) { h.removeCallbacks(hold[0]); hold[0] = null; }
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(150).start();
                     return true;
             }
             return false;

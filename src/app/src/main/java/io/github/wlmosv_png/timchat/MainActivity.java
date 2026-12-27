@@ -890,18 +890,22 @@ public class MainActivity extends Activity {
             bar.setPadding(dp(20), dp(6), dp(14), dp(2));
             TextView tip = tv("点会话看记录 · 长按复制消息", Theme.FS_SMALL, Theme.faint(this), null);
             bar.addView(tip, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            // 同步：让 TIM 重新生成查看缓存（只刷列表，不导出文件）
+            // 同步：让 TIM 重新生成查看缓存（只刷列表，不导出文件）——圆形强调色徽章按钮
             LinearLayout syncBtn = new LinearLayout(this);
             syncBtn.setOrientation(LinearLayout.HORIZONTAL);
-            syncBtn.setGravity(Gravity.CENTER_VERTICAL);
-            syncBtn.setPadding(dp(10), dp(6), dp(8), dp(6));
+            syncBtn.setGravity(Gravity.CENTER);
+            syncBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
             syncBtn.setBackground(Theme.ripple(Theme.inset(this), Theme.lineOn(this, Theme.inset(this)),
                     dp(Theme.RADIUS_CHIP), dp(1)));
-            TextView si = tv("⟳", Theme.FS_BODY, Theme.accent(this), Theme.medium());
-            si.setPadding(0, 0, dp(4), 0);
+            TextView si = tv("⟳", Theme.FS_TITLE, Theme.onAccent(this), Theme.medium());
+            si.setPadding(0, 0, dp(5), 0);
+            si.setBackground(Theme.iconBadge(this, "⟳", false));
+            si.setGravity(Gravity.CENTER);
+            si.setIncludeFontPadding(false);
+            int siSz = Theme.boxPx(this, 24);
             syncIcon = si;
-            syncBtn.addView(si);
-            syncBtn.addView(tv("同步", Theme.FS_SMALL, Theme.accent(this), Theme.medium()));
+            syncBtn.addView(si, new LinearLayout.LayoutParams(siSz, siSz));
+            syncBtn.addView(tv("同步", Theme.FS_BODY, Theme.accent(this), Theme.medium()));
             syncBtn.setOnClickListener(x -> syncFromTim());
             bar.addView(syncBtn);
             TextView sel = tv("选择", Theme.FS_BODY, Theme.accent(this), Theme.medium());

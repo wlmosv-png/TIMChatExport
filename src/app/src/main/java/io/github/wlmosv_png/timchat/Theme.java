@@ -209,4 +209,45 @@ final class Theme {
         v.setClickable(true);
         v.setHapticFeedbackEnabled(false);
     }
+
+    // ---------------------------------------------------------------- 质感组件
+    /** 竖向渐变胶囊（高级质感：深→浅同色系，比纯色更厚重）。 */
+    static Drawable gradientRound(int[] colors, float radiusPx) {
+        GradientDrawable g = new GradientDrawable();
+        g.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+        g.setColors(colors);
+        g.setCornerRadius(radiusPx);
+        return g;
+    }
+
+    /** 强调色胶囊渐变：深强调 → 浅强调，再叠一层高光描边。 */
+    static Drawable accentGradient(Context c, float radiusPx, float strokePx) {
+        int a = accent(c);
+        int deep = over(a, withAlpha(a, 0x66));
+        return gradientRound(new int[]{deep, a}, radiusPx)
+                .mutate();
+    }
+
+    /** 图标徽章：圆形，强调色渐变底，放一个符号（⟳/↓/✓ 等）居中。 */
+    static Drawable iconBadge(Context c, String glyph, boolean active) {
+        GradientDrawable g = new GradientDrawable();
+        g.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+        int a = accent(c);
+        g.setColors(new int[]{over(a, withAlpha(a, 0x55)), a});
+        g.setShape(GradientDrawable.OVAL);
+        g.setStroke(dp(c, 1.5f), withAlpha(a, active ? 0x00 : 0x44));
+        return g;
+    }
+
+    /** 半透明玻璃感浅底 + 细描边（用于次级图标按钮）。 */
+    static Drawable glassInset(Context c, float radiusPx, float strokePx) {
+        int in = inset(c);
+        return roundStroked(in, lineOn(c, in), radiusPx, strokePx);
+    }
+
+    /** 强调色渐变两端色值（供需要自行拼渐变的场合）。 */
+    static int[] accentGradientColors(Context c) {
+        int a = accent(c);
+        return new int[]{over(a, withAlpha(a, 0x55)), a};
+    }
 }
