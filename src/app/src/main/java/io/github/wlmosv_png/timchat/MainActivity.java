@@ -12,7 +12,10 @@ import android.content.IntentFilter;
 import android.net.Uri;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -138,7 +141,8 @@ public class MainActivity extends Activity {
     private int lastChatCount = -1;              // 上次会话数，用于识别"来了新会话"
     private TextView headSub;                    // 页头副标题（列表数据变了要跟着更新）
     private TextView syncStatus;                 // 列表页的同步状态行
-    private TextView syncIcon;                   // 同步按钮的 ⟳ 图标（同步中旋转）
+    private View syncIcon;                       // 同步按钮的刷新图标（同步中脉动）
+    private View syncBar;                        // 同步中的流动进度条
     private boolean polling = false;             // 列表页可见时轮询 chats.tsv 变化
     private long lastChatsMtime = -1;
     private final Runnable pollRunnable = new Runnable() {
@@ -285,6 +289,42 @@ public class MainActivity extends Activity {
             b.setBackground(Theme.ripple(Theme.inset(this), Theme.lineOn(this, Theme.inset(this)), r, dp(1)));
         }
         return b;
+    }
+
+    /** 矢量刷新图标：圆弧 + 箭头，替代字体里的 ⟳ 字符（不同 ROM 字体下大小、位置不一致，容易显得歪）。 */
+    private View refreshIcon(final int color) {
+        final float stroke = dp(1.5f);
+        final float rad = dp(5.6f);
+        final float arm = dp(2.6f);
+        return new View(this) {
+            final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
+            final RectF oval = new RectF();
+            {
+                pen.setColor(color);
+                pen.setStyle(Paint.Style.STROKE);
+                pen.setStrokeCap(Paint.Cap.ROUND);
+                pen.setStrokeJoin(Paint.Join.ROUND);
+                pen.setStrokeWidth(stroke);
+            }
+            @Override
+            protected void onDraw(Canvas c) {
+                float cx = getWidth() / 2f, cy = getHeight() / 2f;
+                oval.set(cx - rad, cy - rad, cx + rad, cy + rad);
+                // 缺口留在右侧：从 40° 顺时针扫 300° 到 340°（终点在右上）
+                c.drawArc(oval, 40, 300, false, pen);
+                // 箭头在弧线终点，沿顺时针切线方向展开两条回臂
+                double t = Math.toRadians(340);
+                float px = (float) (cx + rad * Math.cos(t));
+                float py = (float) (cy + rad * Math.sin(t));
+                float tx = (float) -Math.sin(t), ty = (float) Math.cos(t);
+                for (int s = -1; s <= 1; s += 2) {
+                    double a = Math.toRadians(150 * s);
+                    float dx = (float) (tx * Math.cos(a) - ty * Math.sin(a));
+                    float dy = (float) (tx * Math.sin(a) + ty * Math.cos(a));
+                    c.drawLine(px, py, px + dx * arm, py + dy * arm, pen);
+                }
+            }
+        };
     }
 
     /** 小号纯文字操作（「重选」「导出此会话」这类）。 */
@@ -635,15 +675,31 @@ public class MainActivity extends Activity {
     }
 
     /** 同步状态：按钮图标转起来 + 列表页状态行显示「正在同步…」。 */
+    /**
+     * 同步中状态：徽章做「呼吸」脉动（缩放+透明度），下方的流动进度条跑起来表示进行中。
+     * 刻意不用旋转——转圈既廉价又容易显得在乱转；脉动更克制、有质感。
+     */
     private void startSyncUi() {
         if (syncIcon != null) {
-            android.animation.ObjectAnimator an = android.animation.ObjectAnimator.ofFloat(
-                    syncIcon, "rotation", 0f, 360f);
-            an.setDuration(900);
-            an.setRepeatCount(android.animation.ValueAnimator.INFINITE);
-            an.setInterpolator(new android.view.animation.LinearInterpolator());
-            syncIcon.setTag(an);
-            an.start();
+            // 呼吸脉动：缩放 1→0.86→1，同时透明度微变，循环往复
+            android.animation.ObjectAnimator sc = android.animation.ObjectAnimator.ofFloat(
+                    syncIcon, "scaleX", 1f, 0.86f, 1f);
+            sc.setDuration(1100);
+            sc.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+            sc.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+            android.animation.ObjectAnimator scY = android.animation.ObjectAnimator.ofFloat(
+                    syncIcon, "scaleY", 1f, 0.86f, 1f);
+            scY.setDuration(1100);
+            scY.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+            scY.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+            android.animation.AnimatorSet set = new android.animation.AnimatorSet();
+            set.playTogether(sc, scY);
+            syncIcon.setTag(set);
+            set.start();
+        }
+        if (syncBar != null) {
+            syncBar.setVisibility(View.VISIBLE);
+            startBarFlow(syncBar);
         }
         if (syncStatus != null) {
             syncStatus.setVisibility(View.VISIBLE);
@@ -654,13 +710,47 @@ public class MainActivity extends Activity {
     private void stopSyncUi() {
         if (syncIcon != null) {
             Object tag = syncIcon.getTag();
-            if (tag instanceof android.animation.ObjectAnimator) {
-                ((android.animation.ObjectAnimator) tag).cancel();
+            if (tag instanceof android.animation.Animator) {
+                ((android.animation.Animator) tag).cancel();
             }
-            syncIcon.setRotation(0f);
+            syncIcon.setScaleX(1f);
+            syncIcon.setScaleY(1f);
+        }
+        if (syncBar != null) {
+            syncBar.setVisibility(View.GONE);
+            stopBarFlow(syncBar);
         }
         if (syncStatus != null) {
             syncStatus.setVisibility(View.GONE);
+        }
+    }
+
+    /** 流动进度条：一根强调色短条从左滑到右，循环（纯平移，不旋转）。 */
+    private void startBarFlow(final View track) {
+        final View thumb = (View) track.getTag();
+        if (thumb == null) return;
+        track.post(() -> {
+            float w = track.getWidth();
+            if (w <= 0) return;
+            float tw = thumb.getWidth() > 0 ? thumb.getWidth() : dp(28);
+            android.animation.ObjectAnimator an = android.animation.ObjectAnimator.ofFloat(
+                    thumb, "translationX", -tw, w);
+            an.setDuration(1000);
+            an.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+            an.setInterpolator(new android.view.animation.LinearInterpolator());
+            thumb.setTag(an);
+            an.start();
+        });
+    }
+
+    private void stopBarFlow(final View track) {
+        Object thumb = track.getTag();
+        if (thumb instanceof View) {
+            Object tag = ((View) thumb).getTag();
+            if (tag instanceof android.animation.Animator) {
+                ((android.animation.Animator) tag).cancel();
+            }
+            ((View) thumb).setTranslationX(0f);
         }
     }
 
@@ -736,6 +826,8 @@ public class MainActivity extends Activity {
         exportStatus = null;
         syncStatus = null;
         syncIcon = null;
+        if (syncBar != null) stopBarFlow(syncBar);
+        syncBar = null;
         headSub = null;
         if (t == 0 && detailChat == null) startPolling(); else stopPolling();
         applyChrome();
@@ -924,44 +1016,52 @@ public class MainActivity extends Activity {
             bar.setPadding(dp(20), dp(6), dp(14), dp(2));
             TextView tip = tv("点会话看记录 · 长按复制消息", Theme.FS_SMALL, Theme.faint(this), null);
             bar.addView(tip, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            // 同步：让 TIM 重新生成查看缓存（只刷列表，不导出文件）——圆形强调色徽章按钮
+            // 同步：让 TIM 重新生成查看缓存（只刷列表，不导出文件）——浅强调色胶囊 + 矢量刷新图标
             LinearLayout syncBtn = new LinearLayout(this);
             syncBtn.setOrientation(LinearLayout.HORIZONTAL);
             syncBtn.setGravity(Gravity.CENTER);
-            syncBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
-            syncBtn.setBackground(Theme.ripple(Theme.inset(this), Theme.lineOn(this, Theme.inset(this)),
+            syncBtn.setPadding(dp(11), dp(8), dp(12), dp(8));
+            syncBtn.setBackground(Theme.ripple(Theme.accentBg(this), Theme.withAlpha(Theme.accent(this), 0x88),
                     dp(Theme.RADIUS_CHIP), dp(1)));
-            // 圆形徽章底保持静止，只让 ⟳ 符号旋转（整圆一起翻会显得诡异）
-            int siSz = Theme.boxPx(this, 24);
-            FrameLayout badge = new FrameLayout(this);
-            badge.setBackground(Theme.iconBadge(this, "⟳", false));
-            badge.setPadding(dp(1), dp(1), dp(1), dp(1));
-            TextView si = tv("⟳", Theme.FS_TITLE, Theme.onAccent(this), Theme.medium());
-            si.setGravity(Gravity.CENTER);
-            si.setIncludeFontPadding(false);
-            syncIcon = si;
-            badge.addView(si, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(siSz, siSz);
+            syncIcon = refreshIcon(Theme.accent(this));
+            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(dp(16), dp(16));
             bl.rightMargin = dp(6);
-            syncBtn.addView(badge, bl);
+            syncBtn.addView(syncIcon, bl);
             syncBtn.addView(tv("同步", Theme.FS_BODY, Theme.accent(this), Theme.medium()));
             syncBtn.setOnClickListener(x -> syncFromTim());
             bar.addView(syncBtn);
-            TextView sel = tv("选择", Theme.FS_BODY, Theme.accent(this), Theme.medium());
-            sel.setPadding(dp(10), dp(6), dp(6), dp(6));
-            sel.setOnClickListener(x -> { selMode = true; showTab(0); });
-            bar.addView(sel);
+            TextView sel = chip("选择", false, () -> { selMode = true; showTab(0); });
+            LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, -2);
+            sl.leftMargin = dp(6);
+            bar.addView(sel, sl);
             v.addView(bar);
         }
 
         // 同步状态行（同步进行中才显示）
         syncStatus = tv("正在同步 TIM 聊天列表…", Theme.FS_SMALL, Theme.muted(this), Theme.medium());
-        syncStatus.setPadding(dp(20), dp(4), dp(20), dp(4));
+        syncStatus.setPadding(dp(20), dp(4), dp(20), dp(2));
         syncStatus.setVisibility(refreshing ? View.VISIBLE : View.GONE);
-        if (refreshing) startSyncUi();
         v.addView(syncStatus, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // 流动进度条：强调色短条从左滑到右（纯平移，不旋转）
+        FrameLayout barTrack = new FrameLayout(this);
+        barTrack.setBackground(Theme.round(Theme.inset(this), dp(2)));
+        barTrack.setClipChildren(true);
+        View barThumb = new View(this);
+        int thumbW = Theme.boxPx(this, 30);
+        barThumb.setBackground(Theme.round(Theme.accent(this), dp(2)));
+        FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(thumbW, dp(3));
+        barThumb.setLayoutParams(tl);
+        barTrack.addView(barThumb);
+        barTrack.setTag(barThumb);
+        syncBar = barTrack;
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, dp(3));
+        bp.leftMargin = dp(20);
+        bp.rightMargin = dp(20);
+        bp.bottomMargin = dp(6);
+        barTrack.setVisibility(refreshing ? View.VISIBLE : View.GONE);
+        v.addView(barTrack, bp);
+        if (refreshing) startSyncUi();
 
         ListView lv = new ListView(this);
         lv.setId(android.R.id.list);
@@ -1512,8 +1612,14 @@ public class MainActivity extends Activity {
         // ---- 主操作 ----
         Button go = actionButton("开始导出" + (selected.isEmpty() ? " · 全部会话" : " · " + selected.size() + " 个会话"), 0);
         go.setTextSize(TypedValue.COMPLEX_UNIT_SP, Theme.FS_STATE);
-        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-1, Theme.boxPx(this, 50));
-        gp.topMargin = dp(22);
+        go.setGravity(Gravity.CENTER);
+        go.setSingleLine(false);
+        go.setMinimumHeight(dp(54));
+        go.setPadding(dp(16), dp(14), dp(16), dp(14));
+        go.setBackgroundTintList(null);
+        go.setBackground(Theme.ripple(Theme.accent(this), 0, dp(18), 0));
+        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-1, -2);
+        gp.topMargin = dp(18);
         go.setOnClickListener(x -> doExport());
         v.addView(go, gp);
 

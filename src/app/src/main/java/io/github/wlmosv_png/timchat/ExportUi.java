@@ -55,31 +55,40 @@ final class ExportUi {
                 card.setPadding((int) (22 * d), (int) (18 * d), (int) (22 * d), (int) (18 * d));
                 card.setElevation(14 * d);
 
-                // 旋转加载环：圆底静止，只转 ⟳ 符号（整块圆跟着翻会显得诡异）
-                int sz = (int) (34 * d);
-                FrameLayout spinRing = new FrameLayout(a);
-                GradientDrawable ringBg = new GradientDrawable();
-                ringBg.setShape(GradientDrawable.OVAL);
-                ringBg.setColors(new int[]{0xFF1E2A40, 0xFF161C28});
-                ringBg.setStroke((int) (1.5 * d), 0x4D4C9AFF);
-                spinRing.setBackground(ringBg);
-                TextView spinner = new TextView(a);
-                spinner.setText("⟳");
-                spinner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-                spinner.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-                spinner.setTextColor(0xFF4C9AFF);
-                spinner.setGravity(Gravity.CENTER);
-                spinner.setIncludeFontPadding(false);
-                android.animation.ObjectAnimator spin = android.animation.ObjectAnimator.ofFloat(
-                        spinner, "rotation", 0f, 360f);
-                spin.setDuration(900);
-                spin.setRepeatCount(android.animation.ValueAnimator.INFINITE);
-                spin.setInterpolator(new android.view.animation.LinearInterpolator());
-                spinner.setTag(spin);
-                spin.start();
-                spinRing.addView(spinner, new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                card.addView(spinRing, new LinearLayout.LayoutParams(sz, sz));
+                // 三点脉动波浪：三个圆点依次缩放，表示进行中（克制、不旋转）
+                int dotSz = (int) (9 * d);
+                int dotGap = (int) (7 * d);
+                LinearLayout dots = new LinearLayout(a);
+                dots.setOrientation(LinearLayout.HORIZONTAL);
+                dots.setGravity(Gravity.CENTER);
+                for (int i = 0; i < 3; i++) {
+                    View dot = new View(a);
+                    GradientDrawable dg = new GradientDrawable();
+                    dg.setShape(GradientDrawable.OVAL);
+                    dg.setColor(0xFF4C9AFF);
+                    dot.setBackground(dg);
+                    LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dotSz, dotSz);
+                    if (i > 0) dl.leftMargin = dotGap;
+                    dots.addView(dot, dl);
+                    // 错峰脉动：每个点缩放 0.55→1→0.55，起始延迟 i*180ms
+                    android.animation.ObjectAnimator sx = android.animation.ObjectAnimator.ofFloat(
+                            dot, "scaleX", 0.55f, 1f, 0.55f);
+                    sx.setDuration(900);
+                    sx.setStartDelay(i * 180);
+                    sx.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+                    sx.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+                    android.animation.ObjectAnimator sy = android.animation.ObjectAnimator.ofFloat(
+                            dot, "scaleY", 0.55f, 1f, 0.55f);
+                    sy.setDuration(900);
+                    sy.setStartDelay(i * 180);
+                    sy.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+                    sy.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+                    android.animation.AnimatorSet set = new android.animation.AnimatorSet();
+                    set.playTogether(sx, sy);
+                    dot.setTag(set);
+                    set.start();
+                }
+                card.addView(dots, new LinearLayout.LayoutParams(-2, -2));
 
                 TextView t = new TextView(a);
                 t.setText(title);
@@ -125,13 +134,19 @@ final class ExportUi {
         View old = decor.findViewWithTag(TAG_VIEW);
         if (!(old instanceof ViewGroup)) return;
         ViewGroup card = (ViewGroup) old;
-        // 停掉进度卡里的旋转动画，避免残留
-        for (int i = 0; i < card.getChildCount(); i++) {
-            Object tag = card.getChildAt(i).getTag();
-            if (tag instanceof android.animation.ObjectAnimator) {
-                ((android.animation.ObjectAnimator) tag).cancel();
-            }
-        }
+        cancelAnimations(card);
         decor.removeView(card);
+    }
+
+    /** 递归停掉进度卡里所有子视图上的动画，避免移除后残留（三点脉动挂在各自的 View 上）。 */
+    private static void cancelAnimations(View v) {
+        Object tag = v.getTag();
+        if (tag instanceof android.animation.Animator) {
+            ((android.animation.Animator) tag).cancel();
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) cancelAnimations(g.getChildAt(i));
+        }
     }
 }

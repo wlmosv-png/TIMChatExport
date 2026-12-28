@@ -3,9 +3,12 @@ package io.github.wlmosv_png.timchat;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -102,46 +105,62 @@ final class TimEntry {
         final Context fctx = ctx;
         float d = a.getResources().getDisplayMetrics().density;
 
-        TextView chip = new TextView(a);
-        chip.setTag(TAG_VIEW);
-        chip.setText("导出");
-        chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        chip.setTextColor(Color.WHITE);
-        chip.setGravity(Gravity.CENTER_VERTICAL);
-        chip.setIncludeFontPadding(false);
-        chip.setPadding((int) (9 * d), (int) (7 * d), (int) (13 * d), (int) (7 * d));
-        // 高级质感：竖向渐变胶囊 + 细高光描边 + 软阴影
-        GradientDrawable bg = new GradientDrawable();
-        bg.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
-        bg.setColors(new int[]{0xFF2B6BE8, 0xFF3B82F6, 0xFF4C9AFF});
-        bg.setCornerRadius(22 * d);
-        bg.setStroke((int) (1 * d), 0x66FFFFFF);
-        chip.setBackground(bg);
-        chip.setElevation(8 * d);
-        // 左侧下箭头图标徽章
-        TextView arrow = new TextView(a);
-        arrow.setText("↓");
-        arrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        arrow.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        arrow.setTextColor(Color.WHITE);
-        arrow.setGravity(Gravity.CENTER);
-        arrow.setIncludeFontPadding(false);
-        int aSz = (int) (18 * d);
-        arrow.setPadding((int) (1 * d), 0, (int) (5 * d), 0);
-        GradientDrawable arrowBg = new GradientDrawable();
-        arrowBg.setShape(GradientDrawable.OVAL);
-        arrowBg.setColor(0xFFFFFFFF);
-        arrow.setBackground(arrowBg);
-        chip.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null);
+        // 一体化胶囊：箭头与文字同处一囊，主题渐变底 + 高光描边 + 软阴影 + 按压涟漪
         LinearLayout inner = new LinearLayout(a);
         inner.setOrientation(LinearLayout.HORIZONTAL);
         inner.setGravity(Gravity.CENTER);
-        inner.addView(arrow, new LinearLayout.LayoutParams(aSz, aSz));
+        inner.setTag(TAG_VIEW);
+        inner.setPadding((int) (11 * d), (int) (8 * d), (int) (13 * d), (int) (8 * d));
+
+        View arrow = new View(a) {
+            final android.graphics.Paint pen = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            {
+                pen.setColor(Color.WHITE);
+                pen.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                pen.setStrokeWidth(1.8f);
+            }
+            @Override protected void onDraw(android.graphics.Canvas c) {
+                c.save();
+                c.scale(getWidth() / 20f, getHeight() / 20f);
+                c.drawLine(10, 3, 10, 12, pen);
+                c.drawLine(6, 8, 10, 12, pen);
+                c.drawLine(14, 8, 10, 12, pen);
+                c.drawLine(4, 16, 16, 16, pen);
+                c.restore();
+            }
+        };
+        inner.setMinimumHeight(Math.round(48 * d));
+
+        TextView chip = new TextView(a);
+        chip.setText("导出");
+        chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        chip.setTypeface(Theme.medium());
+        chip.setTextColor(Color.WHITE);
+        chip.setGravity(Gravity.CENTER_VERTICAL);
+        chip.setIncludeFontPadding(false);
+
+        // 深色用深亮蓝、浅色用更鲜明的蓝，各自背景上都够突出
+        boolean dark = Theme.dark(a);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+        bg.setColors(new int[]{
+                dark ? 0xFF3065BF : 0xFF1465D6,
+                dark ? 0xFF224B9D : 0xFF144DB3});
+        bg.setCornerRadius(48 * d);
+        bg.setStroke((int) (1 * d), 0x2EFFFFFF);
+        RippleDrawable ripple = new RippleDrawable(
+                ColorStateList.valueOf(0x22FFFFFF), bg, null);
+        StateListDrawable bgSld = new StateListDrawable();
+        bgSld.addState(new int[]{android.R.attr.state_pressed}, ripple);
+        bgSld.addState(new int[]{}, bg);
+        inner.setBackground(bgSld);
+        inner.setElevation(4 * d);
+
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(Math.round(18 * d), Math.round(18 * d));
+        iconLp.setMarginEnd(Math.round(5 * d));
+        inner.addView(arrow, iconLp);
         inner.addView(chip, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        // 让整组可被触摸
-        inner.setTag(TAG_VIEW);
         FrameLayout.LayoutParams innerLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         innerLp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
