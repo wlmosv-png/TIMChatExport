@@ -55,7 +55,14 @@ final class ExportUi {
                 card.setPadding((int) (22 * d), (int) (18 * d), (int) (22 * d), (int) (18 * d));
                 card.setElevation(14 * d);
 
-                // 旋转加载环：⟳ 强调色，带渐变圆底
+                // 旋转加载环：圆底静止，只转 ⟳ 符号（整块圆跟着翻会显得诡异）
+                int sz = (int) (34 * d);
+                FrameLayout spinRing = new FrameLayout(a);
+                GradientDrawable ringBg = new GradientDrawable();
+                ringBg.setShape(GradientDrawable.OVAL);
+                ringBg.setColors(new int[]{0xFF1E2A40, 0xFF161C28});
+                ringBg.setStroke((int) (1.5 * d), 0x4D4C9AFF);
+                spinRing.setBackground(ringBg);
                 TextView spinner = new TextView(a);
                 spinner.setText("⟳");
                 spinner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
@@ -63,12 +70,6 @@ final class ExportUi {
                 spinner.setTextColor(0xFF4C9AFF);
                 spinner.setGravity(Gravity.CENTER);
                 spinner.setIncludeFontPadding(false);
-                int sz = (int) (34 * d);
-                GradientDrawable spinBg = new GradientDrawable();
-                spinBg.setShape(GradientDrawable.OVAL);
-                spinBg.setColors(new int[]{0xFF1E2A40, 0xFF161C28});
-                spinBg.setStroke((int) (1.5 * d), 0x4D4C9AFF);
-                spinner.setBackground(spinBg);
                 android.animation.ObjectAnimator spin = android.animation.ObjectAnimator.ofFloat(
                         spinner, "rotation", 0f, 360f);
                 spin.setDuration(900);
@@ -76,7 +77,9 @@ final class ExportUi {
                 spin.setInterpolator(new android.view.animation.LinearInterpolator());
                 spinner.setTag(spin);
                 spin.start();
-                card.addView(spinner, new LinearLayout.LayoutParams(sz, sz));
+                spinRing.addView(spinner, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                card.addView(spinRing, new LinearLayout.LayoutParams(sz, sz));
 
                 TextView t = new TextView(a);
                 t.setText(title);

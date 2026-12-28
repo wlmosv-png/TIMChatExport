@@ -931,14 +931,20 @@ public class MainActivity extends Activity {
             syncBtn.setPadding(dp(10), dp(7), dp(10), dp(7));
             syncBtn.setBackground(Theme.ripple(Theme.inset(this), Theme.lineOn(this, Theme.inset(this)),
                     dp(Theme.RADIUS_CHIP), dp(1)));
+            // 圆形徽章底保持静止，只让 ⟳ 符号旋转（整圆一起翻会显得诡异）
+            int siSz = Theme.boxPx(this, 24);
+            FrameLayout badge = new FrameLayout(this);
+            badge.setBackground(Theme.iconBadge(this, "⟳", false));
+            badge.setPadding(dp(1), dp(1), dp(1), dp(1));
             TextView si = tv("⟳", Theme.FS_TITLE, Theme.onAccent(this), Theme.medium());
-            si.setPadding(0, 0, dp(5), 0);
-            si.setBackground(Theme.iconBadge(this, "⟳", false));
             si.setGravity(Gravity.CENTER);
             si.setIncludeFontPadding(false);
-            int siSz = Theme.boxPx(this, 24);
             syncIcon = si;
-            syncBtn.addView(si, new LinearLayout.LayoutParams(siSz, siSz));
+            badge.addView(si, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(siSz, siSz);
+            bl.rightMargin = dp(6);
+            syncBtn.addView(badge, bl);
             syncBtn.addView(tv("同步", Theme.FS_BODY, Theme.accent(this), Theme.medium()));
             syncBtn.setOnClickListener(x -> syncFromTim());
             bar.addView(syncBtn);
