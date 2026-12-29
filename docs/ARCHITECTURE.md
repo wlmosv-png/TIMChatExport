@@ -18,12 +18,13 @@ TIM 主进程 (com.tencent.tim)
                 └─ 广播 DONE → App 刷新「上次导出」结果
 
 App 进程 (io.github.wlmosv_png.timchat)
-  MainActivity：会话 / 导出 / 关于 三页
+  MainActivity：会话 / 导出 / 文件 / 关于 四页（底部导航）
     ├─ 读 files/view/chats.tsv 与 chat_<id>.tsv（应用内浏览 / 搜索）
-    ├─ 发 EXPORT 广播（先把 TIM 拉回前台）
+    ├─ 读 files/view/media.tsv、export_info.tsv、exp/*（导出文件页与模块内查看器）
+    ├─ 发 EXPORT / REFRESH 广播（先把 TIM 拉回前台）
     └─ 收 DONE 广播
   ViewSinkProvider（exported ContentProvider，authority io.github.wlmosv_png.timchat.view）
-    └─ openFile 支持写：/chats.tsv、/chat/<id>
+    └─ openFile 支持写：/chats.tsv、/chat/<id>、/media.tsv、/export_info.tsv、/exp/<name>、/media/<kind>/<name>
 ```
 
 ## nt_db 加密格式（TIM 4.1.0 实测）
@@ -111,17 +112,25 @@ App 搜索时后台线程扫描全部 `chat_*.tsv`，命中按会话聚合（条
 
 - **TXT**：`HH:mm:ss  发言人：内容`，按天分隔（`——— 2026.12.19 ———`），末尾附 `—— 本次导出 N 条 ——`
 - **Markdown**：`## 会话` / `### 日期` / `- \`时间\` **发言人**：内容`
-- **HTML**：单文件，`<section class="chat">` 每会话，`.row` / `.bubble` 气泡样式，顶部会话导航
-- **JSON / JSONL**：`{chat, chatId, group, id, time, sender, category, text}`
+- **HTML**：单文件，会话卡片列表 → 会话详情（hash 路由），`.row` / `.bubble` 气泡样式；媒体内嵌 `<img>` / `.vbox`（封面 + 播放按钮 + `<video>`）/ `<audio>`
+- **JSON / JSONL**：`{chat, chatId, group, id, time, sender, category, text}`（媒体带 `media` 字段）
 - **CSV**：`chat,chat_id,time,sender,type,text`（UTF-8 BOM）
+- 媒体目录 `media/{image,video,voice,file}/`：语音 `.silk`/`.slk`/`.amr` → `.wav`（16-bit PCM），视频配 `*.thumb.jpg` 封面；MD5 去重；超过 1500 个打为 `TIMChatExport-media.zip`
+
+### 查看缓存与导出索引（`files/view/`）
+
+- `media.tsv`：`ts\tchat\tchatId\tsender\tkind\trel\tmissing\tsize\tdur\tw\th\tname\tmine`
+- `export_info.tsv`：最近一次导出的时间 / 会话数 / 消息数 / 媒体数等
+- `exp/`：导出文本副本（文件名索引在 `exp_files.tsv`），供模块内查看器打开；`/exp_clear` DELETE 清空
 
 ## 广播契约
 
 | Action | 方向 | 额外字段 |
 |---|---|---|
-| `io.github.wlmosv_png.timchat.action.EXPORT` | App → TIM | `cfg`：`{"chats":[...|null],"from":0,"to":0,"types":"all|text|media|file","formats":["txt",...],"zip":false}` |
+| `io.github.wlmosv_png.timchat.action.EXPORT` | App → TIM | `cfg`：`{"chats":[...|null],"from":0,"to":0,"types":"all|text|media|file","formats":["txt",...],"zip":false,"incremental":false,"media":false,"offline":false}` |
+| `io.github.wlmosv_png.timchat.action.REFRESH` | App → TIM | 无（只刷新查看缓存 chats.tsv / chat_*.tsv，不写导出文件） |
 | `io.github.wlmosv_png.timchat.action.ENTRY` | App → TIM | `visible`: true / false |
-| `io.github.wlmosv_png.timchat.action.DONE` | TIM → App | `ok`, `msg`, `ms` |
+| `io.github.wlmosv_png.timchat.action.DONE` | TIM → App | `ok`, `msg`, `ms`, `type`（`refresh` 时为同步结果） |
 
 ## 兼容性注意
 
