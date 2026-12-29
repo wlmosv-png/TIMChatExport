@@ -22,3 +22,6 @@ icon_prev*.png
 *.swp
 .idea/
 *.iml
+
+# 本地调试产物（私人聊天导出样本）
+baobao.txt

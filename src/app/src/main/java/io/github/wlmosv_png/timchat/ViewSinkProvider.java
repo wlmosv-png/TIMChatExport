@@ -42,6 +42,21 @@ public final class ViewSinkProvider extends ContentProvider {
         return b.toString();
     }
 
+    /** 导出文件名：保留中文和空格，只把路径分隔符\/控制字符换掉（不能和 chatFileName 一样只留 ASCII）。 */
+    private static String safeExpName(String name) {
+        if (name == null) return "";
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (c == '/' || c == '\\' || c == 0 || c == '\n' || c == '\r' || c == '\t'
+                    || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|') b.append('_');
+            else b.append(c);
+        }
+        String s = b.toString();
+        while (s.startsWith(".")) s = "_" + s.substring(1);
+        return s;
+    }
+
     @Override
     public boolean onCreate() { return true; }
 
@@ -54,12 +69,32 @@ public final class ViewSinkProvider extends ContentProvider {
         File target;
         if ("/chats.tsv".equals(p)) {
             target = new File(viewDir(c), "chats.tsv");
+        } else if ("/media.tsv".equals(p)) {
+            target = new File(viewDir(c), "media.tsv");
+        } else if ("/export_info.tsv".equals(p)) {
+            target = new File(viewDir(c), "export_info.tsv");
         } else if (p.startsWith("/chat/") && p.length() > 6) {
             target = new File(viewDir(c), chatFileName(p.substring(6)));
+        } else if (p.startsWith("/exp/") && p.length() > 5) {
+            File ed = new File(viewDir(c), "exp");
+            if (!ed.exists()) ed.mkdirs();
+            target = new File(ed, safeExpName(android.net.Uri.decode(p.substring(5))));
+        } else if (p.startsWith("/media/") && p.length() > 7) {
+            // 模块内看媒体用：view/media/<image|video|voice|file>/<文件名>
+            String rel = android.net.Uri.decode(p.substring(7));
+            if (rel.indexOf("..") >= 0) throw new FileNotFoundException(p);
+            File md = new File(viewDir(c), "media");
+            target = new File(md, rel);
+            File par = target.getParentFile();
+            if (par != null && !par.exists()) par.mkdirs();
         } else {
             throw new FileNotFoundException(p);
         }
         int m = ParcelFileDescriptor.parseMode(mode == null ? "r" : mode);
+        if (mode != null && mode.indexOf('w') >= 0) {
+            // "w" 要真正截断旧文件（否则 exp_files.tsv 等会比新内容长时残留旧行 → 列表里冒出旧文件）
+            m |= ParcelFileDescriptor.MODE_TRUNCATE | ParcelFileDescriptor.MODE_CREATE;
+        }
         return ParcelFileDescriptor.open(target, m);
     }
 
@@ -68,6 +103,16 @@ public final class ViewSinkProvider extends ContentProvider {
 
     @Override
     public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
+        Context c = getContext();
+        if (c == null) return null;
+        String p = uri == null ? null : uri.getPath();
+        if ("/exp_list".equals(p)) {
+            File ed = new File(viewDir(c), "exp");
+            File[] fs = ed.listFiles();
+            android.database.MatrixCursor m = new android.database.MatrixCursor(new String[]{"name"});
+            if (fs != null) for (File f : fs) if (!f.isDirectory()) m.addRow(new Object[]{f.getName()});
+            return m;
+        }
         return null;
     }
 
@@ -81,10 +126,38 @@ public final class ViewSinkProvider extends ContentProvider {
     public int delete(Uri uri, String selection, String[] selectionArgs) {
         Context c = getContext();
         if (c == null) return 0;
+        String p = uri == null ? null : uri.getPath();
+        if ("/exp_clear".equals(p)) {
+            File ed = new File(viewDir(c), "exp");
+            File[] fs = ed.listFiles();
+            int n = 0;
+            if (fs != null) for (File f : fs) { deleteTree(f); n++; }
+            return n;
+        }
+        if ("/media_clear".equals(p)) {
+            File md = new File(viewDir(c), "media");
+            File[] fs = md.listFiles();
+            int n = 0;
+            if (fs != null) for (File f : fs) { deleteTree(f); n++; }
+            return n;
+        }
+        if (p != null && p.startsWith("/exp/") && p.length() > 5) {
+            File ed = new File(viewDir(c), "exp");
+            File f = new File(ed, safeExpName(android.net.Uri.decode(p.substring(5))));
+            return f.delete() ? 1 : 0;
+        }
         File d = viewDir(c);
         File[] fs = d.listFiles();
         int n = 0;
-        if (fs != null) for (File f : fs) { if (f.delete()) n++; }
+        if (fs != null) for (File f : fs) { if (deleteTree(f)) n++; }
         return n;
+    }
+
+    private static boolean deleteTree(File f) {
+        if (f.isDirectory()) {
+            File[] cs = f.listFiles();
+            if (cs != null) for (File c : cs) deleteTree(c);
+        }
+        return f.delete();
     }
 }

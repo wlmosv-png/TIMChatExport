@@ -1,7 +1,7 @@
 id=io.github.wlmosv_png.timchat
 name=TIM 聊天记录导出
-version=1.4.5
-versionCode=11
+version=1.6.1
+versionCode=17
 author=wlmosv
 description=把 TIM（com.tencent.tim）本地数据库里的聊天记录解密并导出为 txt / HTML，写到 Download/TIMChatExport/。全程本机只读，不联网、不上传。
 minApiVersion=102

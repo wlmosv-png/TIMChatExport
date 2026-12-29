@@ -27,19 +27,23 @@ final class Theme {
     // ---------------------------------------------------------------- 色板
     // 索引：0 bg 1 card 2 inset 3 txt 4 muted 5 faint 6 accent 7 onAccent
     //       8 green 9 amber 10 pink 11 line 12 accentBg 13 edge
+    // M3 分层：bg(surface) → card(surfaceContainer) → inset(surfaceContainerHigh)
     private static final int I_BG = 0, I_CARD = 1, I_INSET = 2, I_TXT = 3, I_MUTED = 4,
             I_FAINT = 5, I_ACCENT = 6, I_ONACC = 7, I_GREEN = 8, I_AMBER = 9,
-            I_PINK = 10, I_LINE = 11, I_ACCBG = 12, I_EDGE = 13;
+            I_PINK = 10, I_LINE = 11, I_ACCBG = 12, I_EDGE = 13,
+            I_HIGH = 14;
 
     private static final int[] DAY = {
-            0xFFF4F6FA, 0xFFFFFFFF, 0xFFEBEFF6, 0xFF16202E, 0xFF54627A, 0xFF8794A8,
-            0xFF1F6FEB, 0xFFFFFFFF, 0xFF1B8A4B, 0xFFB07200, 0xFFC43D4D,
-            0x1F000000, 0xFFE1ECFF, 0x1F000000
+            0xFFF6F8FC, 0xFFFFFFFF, 0xFFEBEFF6, 0xFF121922, 0xFF5C6879, 0xFF8C97A8,
+            0xFF3A66D8, 0xFFFFFFFF, 0xFF1B8A4B, 0xFFB07200, 0xFFC43D4D,
+            0x14000000, 0xFFE3ECFF, 0x14000000,
+            0xFFE4E9F2
     };
     private static final int[] NIGHT = {
-            0xFF0A0D13, 0xFF131A26, 0xFF0E141D, 0xFFEAF1FB, 0xFF93A1B8, 0xFF5D6B80,
-            0xFF4C9AFF, 0xFF08121F, 0xFF4ADE80, 0xFFF5B341, 0xFFFF6B7A,
-            0x24FFFFFF, 0xFF152743, 0x26FFFFFF
+            0xFF0E1116, 0xFF161A21, 0xFF1E232B, 0xFFE8EDF4, 0xFF9AA6B8, 0xFF5E6B80,
+            0xFF8FB8FF, 0xFF0B223F, 0xFF4ADE80, 0xFFF5B341, 0xFFFF6B7A,
+            0x24FFFFFF, 0xFF1B2A42, 0x26FFFFFF,
+            0xFF262C36
     };
 
     /** 主题模式：0 跟随系统 / 1 浅色 / 2 深色。 */
@@ -75,6 +79,7 @@ final class Theme {
     static int line(Context c) { return c(c, I_LINE); }
     static int accentBg(Context c) { return c(c, I_ACCBG); }
     static int edge(Context c) { return c(c, I_EDGE); }
+    static int high(Context c) { return c(c, I_HIGH); }
 
     /** 把带 alpha 的 fg 合成到不透明 base 上，得到实色（描边 / 半透明底都用它）。 */
     static int over(int base, int fg) {
@@ -135,6 +140,7 @@ final class Theme {
     static final float RADIUS_BTN = 12f;
 
     static Typeface medium() { return Typeface.create("sans-serif-medium", Typeface.NORMAL); }
+    static Typeface bold() { return Typeface.create("sans-serif", Typeface.BOLD); }
     static Typeface mono() { return Typeface.MONOSPACE; }
     static Typeface monoBold() { return Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); }
 
@@ -169,11 +175,11 @@ final class Theme {
      */
     static Drawable avatar(Context c, String name, boolean group) {
         int[] pal = dark(c)
-                ? new int[]{0xFF2B5FA8, 0xFF2E7D63, 0xFF7A5A2E, 0xFF7D3B55, 0xFF4B4E9B, 0xFF2C6B7D}
-                : new int[]{0xFF3B6FC4, 0xFF2E8B6E, 0xFFA36A1E, 0xFFB0465C, 0xFF5D62B8, 0xFF2F8197};
+                ? new int[]{0xFF2F6FCE, 0xFF2B8A6E, 0xFF7A5BD0, 0xFFB04A86, 0xFF3E7F9A, 0xFF9A6B2F}
+                : new int[]{0xFF4C82E0, 0xFF2F9E7E, 0xFF7B63D6, 0xFFB8568F, 0xFF4A8FA8, 0xFFA67A3C};
         int h = Math.abs((name == null ? "" : name).hashCode());
         int base = group ? pal[h % 3] : pal[h % pal.length];
-        int deep = over(base, withAlpha(accent(c), 0x4D));
+        int deep = over(base, withAlpha(accent(c), 0x3D));
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.OVAL);
         g.setColors(new int[]{base, deep});
@@ -199,9 +205,9 @@ final class Theme {
     /** 选中态胶囊的配色：强调色底 + 强调色描边（TGAutoSign chip 同款）。 */
     static Drawable chipBg(Context ctx, boolean on, float radiusPx) {
         if (on) {
-            return roundStroked(accentBg(ctx), withAlpha(accent(ctx), 0x88), radiusPx, dp(ctx, 1));
+            return roundStroked(accentBg(ctx), withAlpha(accent(ctx), 0x66), radiusPx, dp(ctx, 1));
         }
-        return roundStroked(inset(ctx), lineOn(ctx, inset(ctx)), radiusPx, dp(ctx, 1));
+        return round(high(ctx), radiusPx);
     }
 
     /** 让 View 的按下反馈统一走水波纹。 */

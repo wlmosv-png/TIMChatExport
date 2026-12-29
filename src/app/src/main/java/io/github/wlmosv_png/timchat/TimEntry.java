@@ -41,6 +41,7 @@ final class TimEntry {
 
     private static volatile boolean installed = false;
     private static WeakReference<Activity> lastActivity = null;
+    static Activity currentActivity() { return lastActivity == null ? null : lastActivity.get(); }
     private static WeakReference<Context> appCtx = null;
 
     private TimEntry() {}

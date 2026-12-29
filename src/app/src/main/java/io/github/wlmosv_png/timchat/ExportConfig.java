@@ -20,6 +20,12 @@ public final class ExportConfig {
     /** txt / md / html / json / jsonl / csv / zip */
     public ArrayList<String> formats = new ArrayList<>(Arrays.asList("txt", "html", "md", "json"));
     public boolean zip = false;
+    /** 增量导出：只导出上次导出之后的新消息，并追加进已有文件（不删除旧文件） */
+    public boolean incremental = false;
+    /** 同时导出媒体附件（图片 / 语音 / 视频 / 文件）并在 HTML 里直接显示 */
+    public boolean media = false;
+    /** 只从本地缓存拿媒体（默认 false：本地缺失的图片会按 md5 从 QQ 图床在线补） */
+    public boolean offlineMedia = false;
 
     public String toJson() {
         try {
@@ -36,6 +42,9 @@ public final class ExportConfig {
             for (String s : formats) f.put(s);
             o.put("formats", f);
             o.put("zip", zip);
+            o.put("incremental", incremental);
+            o.put("media", media);
+            o.put("offline", offlineMedia);
             return o.toString();
         } catch (Exception e) {
             return "{}";
@@ -60,9 +69,14 @@ public final class ExportConfig {
             c.types = o.optString("types", "all");
             JSONArray f = o.optJSONArray("formats");
             if (f != null && f.length() > 0) {
+                // 指定了格式就严格用这些（原来先塞了 txt 再 add → 永远多出一个 txt）
+                c.formats.clear();
                 for (int i = 0; i < f.length(); i++) c.formats.add(f.getString(i));
             }
             c.zip = o.optBoolean("zip", false);
+            c.incremental = o.optBoolean("incremental", false);
+            c.media = o.optBoolean("media", false);
+            c.offlineMedia = o.optBoolean("offline", false);
         } catch (Throwable ignored) {
         }
         return c;
